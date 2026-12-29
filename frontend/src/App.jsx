@@ -1,30 +1,55 @@
 import { useState } from "react";
 
 function App() {
-  const [message, setMessage] = useState("Not checked yet");
-  const [loading, setLoading] = useState(false);
+  const [messages, setMessages] = useState([
+    { sender: "bot", text: "Hallo! Ready to learn German?" },
+  ]);
+  const [input, setInput] = useState("");
 
-  async function checkBackend() {
-    setLoading(true);
+    async function sendMessage(event) {
+    event.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+
+    setMessages((old) => [...old, { sender: "user", text }]);
+    setInput("");
+
+    let reply;
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/health");
+      const response = await fetch("http://127.0.0.1:8000/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text }),
+      });
       if (!response.ok) throw new Error("Request failed");
       const data = await response.json();
-      setMessage(data.message);
+      reply = data.reply;
     } catch {
-      setMessage("Could not reach the backend.");
-    } finally {
-      setLoading(false);
+      reply = "Sorry, I could not reach the server.";
     }
+
+    setMessages((old) => [...old, { sender: "bot", text: reply }]);
   }
 
   return (
     <main>
       <h1>DeutschBuddy</h1>
-      <button onClick={checkBackend} disabled={loading}>
-        {loading ? "Checking..." : "Test connection"}
-      </button>
-      <p>{message}</p>
+
+      {messages.map((message, index) => (
+        <p key={index}>
+          <strong>{message.sender === "user" ? "You" : "Buddy"}:</strong>{" "}
+          {message.text}
+        </p>
+      ))}
+
+      <form onSubmit={sendMessage}>
+        <input
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          placeholder="Type a message"
+        />
+        <button type="submit">Send</button>
+      </form>
     </main>
   );
 }
