@@ -38,6 +38,7 @@ function Quiz() {
       {item && (
         <>
           <p><strong>{item.question}</strong></p>
+          <p>({item.question_english})</p>
           {item.options.map((option) => (
             <p key={option}>
               <button type="button" disabled={picked !== ""} onClick={() => setPicked(option)}>

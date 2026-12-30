@@ -85,6 +85,7 @@ class QuizItem(BaseModel):
     options: list[str]
     answer: str
     explanation: str
+    question_english: str
 
 class QuizCheck(BaseModel):
     answer: str
@@ -238,6 +239,8 @@ async def new_question(level: str = "easy"):
             f"Topic: {random.choice(TOPICS)}. Give 4 different options, "
             "exactly one correct. answer must copy that option exactly. "
             "Explain briefly in English. Plain text. "
+            "Write question in German and question_english as its English "
+            "translation, without revealing the answer. "
             f"Do not repeat these questions: {asked[-40:]}",
             QuizItem,
         )
@@ -262,3 +265,52 @@ async def new_question(level: str = "easy"):
         return item.model_dump()
 
     raise HTTPException(status_code=502, detail="No new question, try again")
+
+EXERCISES = {
+    "blank": "a German sentence with exactly one word replaced by ____",
+    "translate": "a short English sentence to translate into German",
+}
+
+class Exercise(BaseModel):
+    instruction: str
+    instruction_german: str
+    question: str
+    english: str
+
+class Answer(BaseModel):
+    question: str = Field(max_length=500)
+    answer: str = Field(min_length=1, max_length=200)
+
+class Feedback(BaseModel):
+    correct: bool
+    correct_answer: str
+    explanation: str
+
+@app.get("/api/exercise", dependencies=[Depends(current_user)])
+async def new_exercise(kind: str = "blank", level: str = "easy"):
+    if kind not in EXERCISES or level not in LEVELS:
+        raise HTTPException(status_code=400, detail="Unknown choice")
+    item = await ask_gemini(
+        f"Create {EXERCISES[kind]}. Level {LEVELS[level]}. "
+        f"Topic: {random.choice(TOPICS)}. Give a short instruction in English. "
+        "Also give that instruction in German as instruction_german. "
+        "For a blank exercise, english is the full sentence meaning in English. "
+        "For translation, english is an empty string. "
+        "Do not reveal the German answer. Plain text.",
+        Exercise,
+    )
+    if item is None:
+        raise HTTPException(status_code=502, detail="Bad AI reply")
+    return item.model_dump()
+
+@app.post("/api/exercise/check", dependencies=[Depends(current_user)])
+async def check_exercise(data: Answer):
+    result = await ask_gemini(
+        f"Exercise: {data.question}\nStudent answer: {data.answer}\n"
+        "Judge it. Accept any valid answer, and accept ae, oe, ue, ss for "
+        "German special letters. Explain briefly in English.",
+        Feedback,
+    )
+    if result is None:
+        raise HTTPException(status_code=502, detail="Bad AI reply")
+    return result.model_dump()
