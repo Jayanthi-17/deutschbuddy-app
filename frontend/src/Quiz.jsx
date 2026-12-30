@@ -1,50 +1,58 @@
 import { useState } from "react";
 
-const shuffle = (list) => [...list].sort(() => Math.random() - 0.5);
+function Quiz() {
+  const [level, setLevel] = useState("easy");
+  const [item, setItem] = useState(null);
+  const [picked, setPicked] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-function Quiz({ words }) {
-  const [question, setQuestion] = useState(null);
-  const [result, setResult] = useState("");
-
-  function nextQuestion() {
-    const answer = shuffle(words)[0];
-    const others = words
-      .map((word) => word.english)
-      .filter((english) => english !== answer.english);
-    const wrong = shuffle([...new Set(others)]).slice(0, 2);
-    setQuestion({ ...answer, options: shuffle([answer.english, ...wrong]) });
-    setResult("");
-  }
-
-  function check(option) {
-    setResult(
-      option === question.english
-        ? "Richtig! ✅"
-        : `Not quite. It means: ${question.english}`
-    );
-  }
-
-  if (words.length < 3) {
-    return <div className="card">Save at least 3 words to start a quiz.</div>;
+  async function nextQuestion() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`http://127.0.0.1:8000/api/quiz?level=${level}`);
+      if (!response.ok) throw new Error("Quiz failed");
+      setItem(await response.json());
+      setPicked("");
+    } catch {
+      setError("Could not get a question. Please try again.");
+    }
+    setLoading(false);
   }
 
   return (
-    <div className="card">
+    <div>
       <h2>Quiz</h2>
-      {question && (
+      <select value={level} onChange={(e) => setLevel(e.target.value)}>
+        <option value="easy">Easy</option>
+        <option value="medium">Medium</option>
+        <option value="hard">Hard</option>
+      </select>{" "}
+      <button type="button" onClick={nextQuestion} disabled={loading}>
+        {loading ? "Loading..." : item ? "Next question" : "Start"}
+      </button>
+      <p>{error}</p>
+      {item && (
         <>
-          <p>What does <strong>{question.german}</strong> mean?</p>
-          {question.options.map((option) => (
-            <button key={option} type="button" disabled={result !== ""} onClick={() => check(option)}>
-              {option}
-            </button>
+          <p><strong>{item.question}</strong></p>
+          {item.options.map((option) => (
+            <p key={option}>
+              <button type="button" disabled={picked !== ""} onClick={() => setPicked(option)}>
+                {option}
+              </button>
+            </p>
           ))}
-          <p>{result}</p>
+          {picked && (
+            <p style={{ color: picked === item.answer ? "green" : "crimson" }}>
+              {picked === item.answer
+                ? "✅ Richtig! "
+                : `❌ Wrong. You chose "${picked}". The answer is "${item.answer}". `}
+              {item.explanation}
+            </p>
+          )}
         </>
       )}
-      <button type="button" onClick={nextQuestion}>
-        {question ? "Next question" : "Start quiz"}
-      </button>
     </div>
   );
 }

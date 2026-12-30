@@ -1,103 +1,89 @@
-import Quiz from "./Quiz";
 import { useState, useEffect } from "react";
+import Quiz from "./Quiz";
+
+const API = "http://127.0.0.1:8000/api";
+const GREETING = { sender: "bot", text: "Hallo! Ready to learn German?" };
+
+async function request(path, body) {
+  const options = body && {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+  const response = await fetch(API + path, options);
+  if (!response.ok) throw new Error("Request failed");
+  return response.json();
+}
+
+function speak(text) {
+  window.speechSynthesis.cancel();
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = "de-DE";
+  speech.rate = 0.9;
+  window.speechSynthesis.speak(speech);
+}
 
 function App() {
-  const [messages, setMessages] = useState([
-    { sender: "bot", text: "Hallo! Ready to learn German?" },
-  ]);
+  const [chats, setChats] = useState([]);
+  const [chatId, setChatId] = useState(null); // null means a new chat
+  const [messages, setMessages] = useState([GREETING]);
   const [input, setInput] = useState("");
-    const [words, setWords] = useState([]);
-  const API = "http://127.0.0.1:8000/api/words";
+  const [words, setWords] = useState([]);
+  const [loading, setLoading] = useState(false);
 
-  async function postWord(word) {
-    const response = await fetch(API, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(word),
-    });
-    if (!response.ok) throw new Error("Save failed");
+  useEffect(() => {
+    request("/chats").then(setChats).catch(console.error);
+    request("/words").then(setWords).catch(console.error);
+  }, []);
+  const [panel, setPanel] = useState(null);
+  function newChat() {
+    setChatId(null);
+    setMessages([GREETING]);
   }
+  
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  async function loadWords() {
+  async function openChat(id) {
+    setLoading(true);
     try {
-      // move words saved earlier in the browser into the database
-      const old = JSON.parse(localStorage.getItem("words") || "[]");
-      for (const word of old) await postWord(word);
-      localStorage.removeItem("words");
-
-      const response = await fetch(API);
-      if (!response.ok) throw new Error("Load failed");
-      setWords(await response.json());
-    } catch (error) {
-      console.error(error);
+      const saved = await request(`/chats/${id}/messages`);
+      setChatId(id);
+      setMessages([GREETING, ...saved]);
+    } catch {
+      alert("Could not open the chat.");
     }
+    setLoading(false);
   }
 
-  useEffect(() => {
-    loadWords();
-  }, []);
+  async function sendMessage(event) {
+    event.preventDefault();
+    const text = input.trim();
+    if (!text || loading) return;
 
-  useEffect(() => {
-    async function loadMessages() {
-      try {
-        const response = await fetch("http://127.0.0.1:8000/api/messages");
-        if (!response.ok) throw new Error("Load failed");
-        const saved = await response.json();
-        setMessages((old) => [old[0], ...saved]);
-      } catch (error) {
-        console.error(error);
-      }
+    setMessages((old) => [...old, { sender: "user", text }]);
+    setInput("");
+    setLoading(true);
+
+    try {
+      const card = await request("/chat", { message: text, chat_id: chatId });
+      setMessages((old) => [...old, { sender: "bot", card: { ...card, said: text } }]);
+      setChatId(card.chat_id);
+      setChats(await request("/chats"));
+    } catch {
+      setMessages((old) => [...old, { sender: "bot", text: "Sorry, please try again." }]);
     }
-    loadMessages();
-  }, []);
+    setLoading(false);
+  }
 
   async function saveWord(german, english) {
     try {
-      await postWord({ german, english });
-      await loadWords();
+      await request("/words", { german, english });
+      setWords(await request("/words"));
     } catch {
       alert("Could not save the word.");
     }
   }
 
-    async function sendMessage(event) {
-    event.preventDefault();
-    const text = input.trim();
-    if (!text) return;
-
-    setMessages((old) => [...old, { sender: "user", text }]);
-    setInput("");
-
-        let bot;
-    try {
-      const response = await fetch("http://127.0.0.1:8000/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          history: messages.slice(1).slice(-10),
-        }),
-      });
-      if (!response.ok) throw new Error("Request failed");
-      const card = await response.json();
-      bot = {
-        sender: "bot",
-        text: `${card.answer_german} (${card.answer_english})`,
-        card: { ...card, said: text },
-      };
-    } catch {
-      bot = { sender: "bot", text: "Sorry, I could not reach the server." };
-    }
-
-    setMessages((old) => [...old, bot]);
-  }
-  function speak(text) {
-    window.speechSynthesis.cancel();
-    const speech = new SpeechSynthesisUtterance(text);
-    speech.lang = "de-DE";
-    speech.rate = 0.9;
-    window.speechSynthesis.speak(speech);
-  }  
   function listen(lang) {
     const Recognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -107,73 +93,112 @@ function App() {
     }
     const recognition = new Recognition();
     recognition.lang = lang;
-    recognition.onresult = (event) => {
-      setInput(event.results[0][0].transcript);
-    };
+    recognition.onresult = (event) => setInput(event.results[0][0].transcript);
     recognition.onerror = (event) => alert(`Mic error: ${event.error}`);
     recognition.start();
   }
 
-  return (
-    <main>
-      <h1>DeutschBuddy</h1>
-
-            {messages.map((message, index) => {
-        const card = message.card;
-        if (!card) {
-          return (
-            <p key={index}>
-              <strong>{message.sender === "user" ? "You" : "Buddy"}:</strong>{" "}
-              {message.text}
-            </p>
-          );
-        }
-        return (
-            <div key={index} className="card" style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
-            <p><strong>You said:</strong> {card.said}</p>
-            <p>
-              <strong>German:</strong> {card.german}{" "}
-              <button type="button" onClick={() => speak(card.german)}>🔊</button>
-            </p>
-            <p><strong>Say it:</strong> {card.pronunciation}</p>
-            <p><strong>Meaning:</strong> {card.english}</p>
-            <p>
-              <strong>Buddy:</strong> {card.answer_german}{" "}
-              <button type="button" onClick={() => speak(card.answer_german)}>🔊</button>{" "}
-              ({card.answer_english})
-            </p>
-            <button type="button" onClick={() => saveWord(card.german, card.english)}>
-              ⭐ Save word
-            </button>
-            {card.tip && <p><strong>Tip:</strong> {card.tip}</p>}
-          </div>
-        );
-      })}
-
-      <div className="card">
-        <h2>My Words ({words.length})</h2>
-        {words.map((word) => (
-          <details key={word.german}>
-            <summary>{word.german}</summary>
-            <p>{word.english}</p>
-            <button type="button" onClick={() => speak(word.german)}>🔊</button>
-          </details>
+    return (
+    <div className="layout">
+      <button type="button" className="menu" onClick={() => setMenuOpen(true)}>☰</button>
+      {menuOpen && <div className="backdrop" onClick={() => setMenuOpen(false)} />}
+      <aside
+        className={menuOpen ? "open" : ""}
+        onClick={(e) => e.target.tagName === "BUTTON" && setMenuOpen(false)}
+      >
+        <button type="button" onClick={() => { newChat(); setPanel(null); }} disabled={loading}>
+          + New chat
+        </button>
+        {chats.map((chat) => (
+          <button
+            key={chat.id}
+            type="button"
+            className={chat.id === chatId ? "chat active" : "chat"}
+            onClick={() => { openChat(chat.id); setPanel(null); }}
+            disabled={loading}
+          >
+            {chat.title}
+          </button>
         ))}
-      </div>
+      </aside>
 
-      <Quiz words={words} />
+      <main>
+        <h1>DeutschBuddy</h1>
 
-      <form onSubmit={sendMessage}>
-        <input
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          placeholder="Type a message"
-        />
-        <button type="button" onClick={() => listen("de-DE")}>🎤 German</button>
-        <button type="button" onClick={() => listen("en-IN")}>🎤 English</button>
-        <button type="submit">Send</button>
-      </form>
-    </main>
+        <div className="tools">
+          <button type="button" onClick={() => setPanel(null)}>💬 Chat</button>
+          <button type="button" onClick={() => setPanel("words")}>⭐ My Words</button>
+          <button type="button" onClick={() => setPanel("quiz")}>🧠 Quiz</button>
+        </div>
+
+        {panel === "quiz" && (
+          <div className="card">
+            <Quiz />
+          </div>
+        )}
+
+        {panel === "words" && (
+          <div className="card">
+            <h2>My Words ({words.length})</h2>
+            {words.map((word) => (
+              <details key={word.german}>
+                <summary>{word.german}</summary>
+                <p>{word.english}</p>
+                <button type="button" onClick={() => speak(word.german)}>🔊</button>
+              </details>
+            ))}
+          </div>
+        )}
+
+        {panel === null && (
+          <>
+            {messages.map((message, index) => {
+              const card = message.card;
+              if (!card) {
+                return (
+                  <p key={index}>
+                    <strong>{message.sender === "user" ? "You" : "Buddy"}:</strong>{" "}
+                    {message.text}
+                  </p>
+                );
+              }
+              return (
+                <div key={index} className="card">
+                  <p><strong>You said:</strong> {card.said}</p>
+                  <p>
+                    <strong>German:</strong> {card.german}{" "}
+                    <button type="button" onClick={() => speak(card.german)}>🔊</button>
+                  </p>
+                  <p><strong>Say it:</strong> {card.pronunciation}</p>
+                  <p><strong>Meaning:</strong> {card.english}</p>
+                  <p>
+                    <strong>Buddy:</strong> {card.answer_german}{" "}
+                    <button type="button" onClick={() => speak(card.answer_german)}>🔊</button>{" "}
+                    ({card.answer_english})
+                  </p>
+                  <button type="button" onClick={() => saveWord(card.german, card.english)}>
+                    ⭐ Save word
+                  </button>
+                  {card.tip && <p><strong>Tip:</strong> {card.tip}</p>}
+                </div>
+              );
+            })}
+            {loading && <p>Buddy is thinking...</p>}
+
+            <form onSubmit={sendMessage}>
+              <input
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                placeholder="Type a message"
+              />
+              <button type="button" onClick={() => listen("de-DE")}>🎤 German</button>
+              <button type="button" onClick={() => listen("en-IN")}>🎤 English</button>
+              <button type="submit" disabled={loading}>Send</button>
+            </form>
+          </>
+        )}
+      </main>
+    </div>
   );
 }
 

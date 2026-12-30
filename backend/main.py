@@ -1,3 +1,4 @@
+import random
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from database import ChatMessage, Word, engine
+from database import Chat, ChatMessage, Word, engine,QuizQuestion
 
 load_dotenv()
 client = genai.Client()
@@ -27,19 +28,15 @@ TUTOR_PROMPT = (
     "english: its meaning in English. "
     "answer_german: a short reply to the user in simple German. "
     "answer_english: that reply in English. "
-    "tip: one short tip or correction in English, or an empty string. "
+    "tip: a short tip only if it directly applies, else an empty string. "
+    "Include der, die or das before a single German noun. "
     "Use plain text."
-    " Give a tip only if it directly applies to this message; otherwise use an empty string."
-    " Include der, die or das before a single German noun."
 )
-
-class Message(BaseModel):
-    sender: str
-    text: str
 
 class ChatRequest(BaseModel):
     message: str
-    history: list[Message] = []
+    chat_id: int | None = None
+
 class TutorReply(BaseModel):
     german: str
     pronunciation: str
@@ -48,27 +45,53 @@ class TutorReply(BaseModel):
     answer_english: str
     tip: str
 
-def save_chat(user_text, card):
+class WordData(BaseModel):
+    german: str
+    english: str
+
+def load_messages(chat_id):
     with Session(engine) as db:
-        db.add(ChatMessage(sender="user", text=user_text))
+        query = (select(ChatMessage)
+                 .where(ChatMessage.chat_id == chat_id)
+                 .order_by(ChatMessage.id))
+        return [
+            {"sender": m.sender, "text": m.text, "card": m.card}
+            for m in db.scalars(query)
+        ]
+
+def save_chat(chat_id, user_text, card):
+    with Session(engine) as db:
+        if chat_id is None:  # first message creates the chat
+            chat = Chat(title=user_text[:30])
+            db.add(chat)
+            db.flush()  # gives the chat its id
+            chat_id = chat.id
+        db.add(ChatMessage(chat_id=chat_id, sender="user", text=user_text))
         db.add(ChatMessage(
+            chat_id=chat_id,
             sender="bot",
             text=f"{card['answer_german']} ({card['answer_english']})",
             card={**card, "said": user_text},
         ))
         db.commit()
+    return chat_id
 
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
+    history = []
+    if request.chat_id is not None:
+        history = load_messages(request.chat_id)[-10:]
+
     contents = []
-    for old in request.history:
-        role = "user" if old.sender == "user" else "model"
+    for old in history:
+        role = "user" if old["sender"] == "user" else "model"
         contents.append(
-            types.Content(role=role, parts=[types.Part(text=old.text)])
+            types.Content(role=role, parts=[types.Part(text=old["text"])])
         )
     contents.append(
         types.Content(role="user", parts=[types.Part(text=request.message)])
     )
+
     try:
         response = await client.aio.models.generate_content(
             model="gemini-3.5-flash-lite",
@@ -86,12 +109,18 @@ async def chat(request: ChatRequest):
     if response.parsed is None:
         raise HTTPException(status_code=502, detail="Bad AI reply")
     card = response.parsed.model_dump()
-    save_chat(request.message, card)
-    return card
+    chat_id = save_chat(request.chat_id, request.message, card)
+    return {**card, "chat_id": chat_id}
 
-class WordData(BaseModel):
-    german: str
-    english: str
+@app.get("/api/chats")
+def get_chats():
+    with Session(engine) as db:
+        rows = db.scalars(select(Chat).order_by(Chat.id.desc()))
+        return [{"id": c.id, "title": c.title} for c in rows]
+
+@app.get("/api/chats/{chat_id}/messages")
+def get_messages(chat_id: int):
+    return load_messages(chat_id)
 
 @app.get("/api/words")
 def get_words():
@@ -108,14 +137,83 @@ def add_word(data: WordData):
         try:
             db.commit()
         except IntegrityError:
-            db.rollback()  # already saved
+            db.rollback()
     return data
 
-@app.get("/api/messages")
-def get_messages():
+LEVELS = {
+    "easy": "A1: basic words, greetings, numbers, colours",
+    "medium": "A2: articles, verb forms, short sentences",
+    "hard": "B1: cases, word order, past tense, subclauses",
+}
+TOPICS = ["food", "travel", "family", "work", "shopping", "time", "home"]
+
+class QuizItem(BaseModel):
+    question: str
+    options: list[str]
+    answer: str
+    explanation: str
+
+class QuizCheck(BaseModel):
+    answer: str
+
+@app.get("/api/quiz")
+async def new_question(level: str = "easy"):
+    if level not in LEVELS:
+        raise HTTPException(status_code=400, detail="Unknown level")
+
     with Session(engine) as db:
-        rows = db.scalars(select(ChatMessage).order_by(ChatMessage.id))
-        return [
-            {"sender": m.sender, "text": m.text, "card": m.card}
-            for m in rows
-        ]
+        asked = list(db.scalars(select(QuizQuestion.question)))
+    seen = {q.lower().strip() for q in asked}
+
+    for attempt in range(3):
+        prompt = (
+            f"Create one German quiz question. Level {LEVELS[level]}. "
+            f"Topic: {random.choice(TOPICS)}. Give 4 different options, "
+            "exactly one correct. answer must copy that option exactly. "
+            "Explain briefly in English. Plain text. "
+            f"Do not repeat these questions: {asked[-40:]}"
+        )
+        try:
+            response = await client.aio.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=QuizItem,
+                ),
+            )
+        except errors.APIError as error:
+            print(error)
+            raise HTTPException(status_code=502, detail="AI service error")
+
+        item = response.parsed
+        if (item is None or item.question.lower().strip() in seen
+                or len(set(item.options)) != 4
+                or item.answer not in item.options):
+            continue  # bad or repeated, so try again
+        
+        try:
+            check = await client.aio.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=(f"Solve carefully: {item.question} Options: {item.options}. "
+                          "Copy the one correct option exactly. If none or "
+                          "several are correct, answer NONE."),
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=QuizCheck,
+                ),
+            )
+        except errors.APIError as error:
+            print(error)
+            raise HTTPException(status_code=502, detail="AI service error")
+
+        if check.parsed is None or check.parsed.answer != item.answer:
+            continue  # the two answers disagree
+        
+        with Session(engine) as db:
+            db.add(QuizQuestion(question=item.question))
+            db.commit()
+        random.shuffle(item.options)
+        return item.model_dump()
+
+    raise HTTPException(status_code=502, detail="No new question, try again")
