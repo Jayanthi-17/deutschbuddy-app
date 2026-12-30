@@ -8,7 +8,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from database import Chat, ChatMessage, Word, engine,QuizQuestion
+from database import Chat, ChatMessage, Word, engine,QuizQuestion,User
+import os
+from datetime import datetime, timedelta, timezone
+import jwt
+from pwdlib import PasswordHash
+from pydantic import Field
 
 load_dotenv()
 client = genai.Client()
@@ -217,3 +222,34 @@ async def new_question(level: str = "easy"):
         return item.model_dump()
 
     raise HTTPException(status_code=502, detail="No new question, try again")
+
+hasher = PasswordHash.recommended()
+SECRET_KEY = os.environ["SECRET_KEY"]
+
+class Account(BaseModel):
+    username: str = Field(min_length=3, max_length=30)
+    password: str = Field(min_length=8, max_length=100)
+
+@app.post("/api/register", status_code=201)
+def register(data: Account):
+    with Session(engine) as db:
+        db.add(User(username=data.username.lower(),
+                    password_hash=hasher.hash(data.password)))
+        try:
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(status_code=409, detail="Username taken")
+    return {"message": "Account created"}
+
+@app.post("/api/login")
+def login(data: Account):
+    with Session(engine) as db:
+        user = db.scalar(
+            select(User).where(User.username == data.username.lower())
+        )
+    if user is None or not hasher.verify(data.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Wrong username or password")
+    expires = datetime.now(timezone.utc) + timedelta(hours=12)
+    token = jwt.encode({"sub": str(user.id), "exp": expires},
+                       SECRET_KEY, algorithm="HS256")
+    return {"token": token}
