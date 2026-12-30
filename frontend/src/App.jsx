@@ -6,17 +6,44 @@ function App() {
     { sender: "bot", text: "Hallo! Ready to learn German?" },
   ]);
   const [input, setInput] = useState("");
-  const [words, setWords] = useState(() =>
-    JSON.parse(localStorage.getItem("words") || "[]")
-  );
+    const [words, setWords] = useState([]);
+  const API = "http://127.0.0.1:8000/api/words";
+
+  async function postWord(word) {
+    const response = await fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(word),
+    });
+    if (!response.ok) throw new Error("Save failed");
+  }
+
+  async function loadWords() {
+    try {
+      // move words saved earlier in the browser into the database
+      const old = JSON.parse(localStorage.getItem("words") || "[]");
+      for (const word of old) await postWord(word);
+      localStorage.removeItem("words");
+
+      const response = await fetch(API);
+      if (!response.ok) throw new Error("Load failed");
+      setWords(await response.json());
+    } catch (error) {
+      console.error(error);
+    }
+  }
 
   useEffect(() => {
-    localStorage.setItem("words", JSON.stringify(words));
-  }, [words]);
+    loadWords();
+  }, []);
 
-  function saveWord(german, english) {
-    if (words.some((word) => word.german === german)) return;
-    setWords([...words, { german, english }]);
+  async function saveWord(german, english) {
+    try {
+      await postWord({ german, english });
+      await loadWords();
+    } catch {
+      alert("Could not save the word.");
+    }
   }
 
     async function sendMessage(event) {
@@ -121,7 +148,7 @@ function App() {
       </div>
 
       <Quiz words={words} />
-      
+
       <form onSubmit={sendMessage}>
         <input
           value={input}

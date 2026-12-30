@@ -4,6 +4,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from database import Word, engine
 
 load_dotenv()
 client = genai.Client()
@@ -71,3 +75,25 @@ async def chat(request: ChatRequest):
     if response.parsed is None:
         raise HTTPException(status_code=502, detail="Bad AI reply")
     return response.parsed.model_dump()
+
+class WordData(BaseModel):
+    german: str
+    english: str
+
+@app.get("/api/words")
+def get_words():
+    with Session(engine) as db:
+        return [
+            {"german": w.german, "english": w.english}
+            for w in db.scalars(select(Word))
+        ]
+
+@app.post("/api/words")
+def add_word(data: WordData):
+    with Session(engine) as db:
+        db.add(Word(german=data.german, english=data.english))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()  # already saved
+    return data
