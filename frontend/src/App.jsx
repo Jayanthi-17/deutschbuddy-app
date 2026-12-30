@@ -1,3 +1,4 @@
+import Quiz from "./Quiz";
 import { useState, useEffect } from "react";
 
 function App() {
@@ -118,6 +119,8 @@ function App() {
           </details>
         ))}
       </div>
+
+      <Quiz words={words} />
       
       <form onSubmit={sendMessage}>
         <input
