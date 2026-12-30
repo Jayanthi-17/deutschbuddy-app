@@ -17,26 +17,56 @@ app.add_middleware(
 )
 
 TUTOR_PROMPT = (
-    "You are DeutschBuddy, a friendly German tutor for beginners. "
-    "Reply briefly in simple English and German. "
-    "Gently correct mistakes and explain them."
+    "You are DeutschBuddy, a German tutor for beginners. "
+    "german: the user's message in correct German. "
+    "pronunciation: how to say it, using easy English sounds. "
+    "english: its meaning in English. "
+    "answer_german: a short reply to the user in simple German. "
+    "answer_english: that reply in English. "
+    "tip: one short tip or correction in English, or an empty string. "
+    "Use plain text."
+    " Give a tip only if it directly applies to this message; otherwise use an empty string."
 )
+
+class Message(BaseModel):
+    sender: str
+    text: str
 
 class ChatRequest(BaseModel):
     message: str
-
+    history: list[Message] = []
+class TutorReply(BaseModel):
+    german: str
+    pronunciation: str
+    english: str
+    answer_german: str
+    answer_english: str
+    tip: str
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
+    contents = []
+    for old in request.history:
+        role = "user" if old.sender == "user" else "model"
+        contents.append(
+            types.Content(role=role, parts=[types.Part(text=old.text)])
+        )
+    contents.append(
+        types.Content(role="user", parts=[types.Part(text=request.message)])
+    )
     try:
         response = await client.aio.models.generate_content(
             model="gemini-3.5-flash-lite",
-            contents=request.message,
+            contents=contents,
             config=types.GenerateContentConfig(
-                system_instruction=TUTOR_PROMPT
+                system_instruction=TUTOR_PROMPT,
+                response_mime_type="application/json",
+                response_schema=TutorReply,
             ),
         )
     except errors.APIError as error:
         print(error)
         raise HTTPException(status_code=502, detail="AI service error")
 
-    return {"reply": response.text}
+    if response.parsed is None:
+        raise HTTPException(status_code=502, detail="Bad AI reply")
+    return response.parsed.model_dump()
