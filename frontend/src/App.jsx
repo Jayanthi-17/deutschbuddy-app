@@ -32,6 +32,7 @@ function speak(text) {
 
 function App() {
   const [chats, setChats] = useState([]);
+  const [level, setLevel] = useState(localStorage.getItem("level") || "easy");
   const [chatId, setChatId] = useState(null); // null means a new chat
   const [messages, setMessages] = useState([GREETING]);
   const [input, setInput] = useState("");
@@ -72,7 +73,7 @@ function App() {
     setLoading(true);
 
     try {
-      const card = await request("/chat", { message: text, chat_id: chatId });
+      const card = await request("/chat", { message: text, chat_id: chatId, level });
       setMessages((old) => [...old, { sender: "bot", card: { ...card, said: text } }]);
       setChatId(card.chat_id);
       setChats(await request("/chats"));
@@ -137,6 +138,17 @@ function App() {
           <button type="button" onClick={() => setPanel("words")}>⭐ My Words</button>
           <button type="button" onClick={() => setPanel("quiz")}>🧠 Quiz</button>
           <button type="button" onClick={logout}>Log out</button>
+          <select
+            value={level}
+            onChange={(e) => {
+              setLevel(e.target.value);
+              localStorage.setItem("level", e.target.value);
+            }}
+          >
+            <option value="easy">Beginner</option>
+            <option value="medium">Elementary</option>
+            <option value="hard">Intermediate</option>
+          </select>
         </div>
 
         {panel === "quiz" && (

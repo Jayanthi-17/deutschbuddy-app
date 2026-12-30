@@ -51,9 +51,18 @@ LEVELS = {
 }
 TOPICS = ["food", "travel", "family", "work", "shopping", "time", "home"]
 
+REPLY_STYLES = {
+    "easy": "answer_german: at most 5 very simple words, present tense only.",
+    "medium": "answer_german: one or two sentences of 8 to 12 words, "
+              "and you may use the past tense (Perfekt).",
+    "hard": "answer_german: two or three sentences with a subordinate clause "
+            "using weil, dass or wenn, then a follow-up question.",
+}
+
 class ChatRequest(BaseModel):
     message: str
     chat_id: int | None = None
+    level: str = "easy"
 
 class TutorReply(BaseModel):
     german: str
@@ -177,7 +186,9 @@ async def chat(request: ChatRequest, user_id: int = Depends(current_user)):
         types.Content(role="user", parts=[types.Part(text=request.message)])
     )
 
-    reply = await ask_gemini(contents, TutorReply, TUTOR_PROMPT)
+    style = REPLY_STYLES.get(request.level, REPLY_STYLES["easy"])
+    prompt = f"{TUTOR_PROMPT} {style}"
+    reply = await ask_gemini(contents, TutorReply, prompt)
     if reply is None:
         raise HTTPException(status_code=502, detail="Bad AI reply")
     card = reply.model_dump()
