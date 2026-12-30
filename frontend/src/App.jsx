@@ -37,6 +37,20 @@ function App() {
     loadWords();
   }, []);
 
+  useEffect(() => {
+    async function loadMessages() {
+      try {
+        const response = await fetch("http://127.0.0.1:8000/api/messages");
+        if (!response.ok) throw new Error("Load failed");
+        const saved = await response.json();
+        setMessages((old) => [old[0], ...saved]);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    loadMessages();
+  }, []);
+
   async function saveWord(german, english) {
     try {
       await postWord({ german, english });

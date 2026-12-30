@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from database import Word, engine
+from database import ChatMessage, Word, engine
 
 load_dotenv()
 client = genai.Client()
@@ -47,6 +47,17 @@ class TutorReply(BaseModel):
     answer_german: str
     answer_english: str
     tip: str
+
+def save_chat(user_text, card):
+    with Session(engine) as db:
+        db.add(ChatMessage(sender="user", text=user_text))
+        db.add(ChatMessage(
+            sender="bot",
+            text=f"{card['answer_german']} ({card['answer_english']})",
+            card={**card, "said": user_text},
+        ))
+        db.commit()
+
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
     contents = []
@@ -74,7 +85,9 @@ async def chat(request: ChatRequest):
 
     if response.parsed is None:
         raise HTTPException(status_code=502, detail="Bad AI reply")
-    return response.parsed.model_dump()
+    card = response.parsed.model_dump()
+    save_chat(request.message, card)
+    return card
 
 class WordData(BaseModel):
     german: str
@@ -97,3 +110,12 @@ def add_word(data: WordData):
         except IntegrityError:
             db.rollback()  # already saved
     return data
+
+@app.get("/api/messages")
+def get_messages():
+    with Session(engine) as db:
+        rows = db.scalars(select(ChatMessage).order_by(ChatMessage.id))
+        return [
+            {"sender": m.sender, "text": m.text, "card": m.card}
+            for m in rows
+        ]
