@@ -26,6 +26,7 @@ TUTOR_PROMPT = (
     "tip: one short tip or correction in English, or an empty string. "
     "Use plain text."
     " Give a tip only if it directly applies to this message; otherwise use an empty string."
+    " Include der, die or das before a single German noun."
 )
 
 class Message(BaseModel):

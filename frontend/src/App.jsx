@@ -1,10 +1,22 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 function App() {
   const [messages, setMessages] = useState([
     { sender: "bot", text: "Hallo! Ready to learn German?" },
   ]);
   const [input, setInput] = useState("");
+  const [words, setWords] = useState(() =>
+    JSON.parse(localStorage.getItem("words") || "[]")
+  );
+
+  useEffect(() => {
+    localStorage.setItem("words", JSON.stringify(words));
+  }, [words]);
+
+  function saveWord(german, english) {
+    if (words.some((word) => word.german === german)) return;
+    setWords([...words, { german, english }]);
+  }
 
     async function sendMessage(event) {
     event.preventDefault();
@@ -88,11 +100,25 @@ function App() {
               <button type="button" onClick={() => speak(card.answer_german)}>🔊</button>{" "}
               ({card.answer_english})
             </p>
+            <button type="button" onClick={() => saveWord(card.german, card.english)}>
+              ⭐ Save word
+            </button>
             {card.tip && <p><strong>Tip:</strong> {card.tip}</p>}
           </div>
         );
       })}
 
+      <div className="card">
+        <h2>My Words ({words.length})</h2>
+        {words.map((word) => (
+          <details key={word.german}>
+            <summary>{word.german}</summary>
+            <p>{word.english}</p>
+            <button type="button" onClick={() => speak(word.german)}>🔊</button>
+          </details>
+        ))}
+      </div>
+      
       <form onSubmit={sendMessage}>
         <input
           value={input}
