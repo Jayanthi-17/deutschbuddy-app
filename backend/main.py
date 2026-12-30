@@ -14,10 +14,21 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from pwdlib import PasswordHash
 from pydantic import Field
+from fastapi import Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 load_dotenv()
 client = genai.Client()
 app = FastAPI()
+SECRET_KEY = os.environ["SECRET_KEY"]
+bearer = HTTPBearer()
+
+def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
+    try:
+        data = jwt.decode(creds.credentials, SECRET_KEY, algorithms=["HS256"])
+        return int(data["sub"])
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Please log in again")
 
 app.add_middleware(
     CORSMiddleware,
@@ -81,7 +92,7 @@ def save_chat(chat_id, user_text, card):
         db.commit()
     return chat_id
 
-@app.post("/api/chat")
+@app.post("/api/chat", dependencies=[Depends(current_user)])
 async def chat(request: ChatRequest):
     history = []
     if request.chat_id is not None:
@@ -117,17 +128,17 @@ async def chat(request: ChatRequest):
     chat_id = save_chat(request.chat_id, request.message, card)
     return {**card, "chat_id": chat_id}
 
-@app.get("/api/chats")
+@app.get("/api/chats", dependencies=[Depends(current_user)])
 def get_chats():
     with Session(engine) as db:
         rows = db.scalars(select(Chat).order_by(Chat.id.desc()))
         return [{"id": c.id, "title": c.title} for c in rows]
 
-@app.get("/api/chats/{chat_id}/messages")
+@app.get("/api/chats/{chat_id}/messages", dependencies=[Depends(current_user)])
 def get_messages(chat_id: int):
     return load_messages(chat_id)
 
-@app.get("/api/words")
+@app.get("/api/words", dependencies=[Depends(current_user)])
 def get_words():
     with Session(engine) as db:
         return [
@@ -135,7 +146,7 @@ def get_words():
             for w in db.scalars(select(Word))
         ]
 
-@app.post("/api/words")
+@app.post("/api/words", dependencies=[Depends(current_user)])
 def add_word(data: WordData):
     with Session(engine) as db:
         db.add(Word(german=data.german, english=data.english))
@@ -161,7 +172,7 @@ class QuizItem(BaseModel):
 class QuizCheck(BaseModel):
     answer: str
 
-@app.get("/api/quiz")
+@app.get("/api/quiz", dependencies=[Depends(current_user)])
 async def new_question(level: str = "easy"):
     if level not in LEVELS:
         raise HTTPException(status_code=400, detail="Unknown level")
@@ -224,7 +235,6 @@ async def new_question(level: str = "easy"):
     raise HTTPException(status_code=502, detail="No new question, try again")
 
 hasher = PasswordHash.recommended()
-SECRET_KEY = os.environ["SECRET_KEY"]
 
 class Account(BaseModel):
     username: str = Field(min_length=3, max_length=30)

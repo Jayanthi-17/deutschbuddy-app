@@ -5,14 +5,21 @@ const API = "http://127.0.0.1:8000/api";
 const GREETING = { sender: "bot", text: "Hallo! Ready to learn German?" };
 
 async function request(path, body) {
-  const options = body && {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-  const response = await fetch(API + path, options);
+  const headers = { Authorization: `Bearer ${localStorage.getItem("token")}` };
+  if (body) headers["Content-Type"] = "application/json";
+  const response = await fetch(API + path, {
+    method: body ? "POST" : "GET",
+    headers,
+    body: body && JSON.stringify(body),
+  });
+  if (response.status === 401) logout();
   if (!response.ok) throw new Error("Request failed");
   return response.json();
+}
+
+function logout() {
+  localStorage.removeItem("token");
+  window.location.reload();
 }
 
 function speak(text) {
@@ -129,6 +136,7 @@ function App() {
           <button type="button" onClick={() => setPanel(null)}>💬 Chat</button>
           <button type="button" onClick={() => setPanel("words")}>⭐ My Words</button>
           <button type="button" onClick={() => setPanel("quiz")}>🧠 Quiz</button>
+          <button type="button" onClick={logout}>Log out</button>
         </div>
 
         {panel === "quiz" && (
