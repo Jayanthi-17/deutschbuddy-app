@@ -1,7 +1,13 @@
 from sqlalchemy import JSON, ForeignKey, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-engine = create_engine("sqlite:///deutschbuddy.db")
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+url = os.getenv("DATABASE_URL", "sqlite:///deutschbuddy.db")
+url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+engine = create_engine(url)
 
 class Base(DeclarativeBase):
     pass

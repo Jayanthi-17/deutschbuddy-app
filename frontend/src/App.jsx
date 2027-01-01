@@ -1,8 +1,9 @@
+import { API_URL } from "./config";
 import { useState, useEffect } from "react";
 import Quiz from "./Quiz";
 import Practice from "./Practice";
 
-const API = "http://127.0.0.1:8000/api";
+const API = `${API_URL}/api`;
 const GREETING = { sender: "bot", text: "Hallo! Ready to learn German?" };
 
 async function request(path, body) {

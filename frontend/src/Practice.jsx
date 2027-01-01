@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { useState } from "react";
 
-const API = "http://127.0.0.1:8000/api/exercise";
+const API = `${API_URL}/api/exercise`;
 
 function Practice({ level }) {
   const [kind, setKind] = useState("blank");
