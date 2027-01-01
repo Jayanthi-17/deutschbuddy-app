@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 url = os.getenv("DATABASE_URL", "sqlite:///deutschbuddy.db")
 url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-engine = create_engine(url)
+engine = create_engine(url, pool_pre_ping=True)
 
 class Base(DeclarativeBase):
     pass
