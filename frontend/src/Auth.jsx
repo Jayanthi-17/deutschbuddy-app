@@ -9,7 +9,7 @@ function Auth() {
   const [error, setError] = useState("");
 
   async function submit(path) {
-    setError("");
+    setError("Please wait, the server may take a minute to wake up...");
     try {
       const response = await fetch(`${API_URL}/api/${path}`, {
         method: "POST",
